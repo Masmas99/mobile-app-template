@@ -20,7 +20,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BrandHeader } from '@/components/brand-header';
 import { BrandColors, Gradients, Radius } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
-import { usePopup } from '@/context/popup-context';
+import { PopupModalHost, usePopup } from '@/context/popup-context';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import {
   ApiError,
@@ -33,6 +33,7 @@ import {
   type UploadImageFile,
   type ValidationErrors,
 } from '@/lib/api';
+import { compressImageForUpload } from '@/lib/image-compress';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -40,27 +41,6 @@ interface AdsManagerModalProps {
   visible: boolean;
   onClose: () => void;
   onChanged?: () => void;
-}
-
-function guessMimeType(uri: string, provided?: string | null): string {
-  if (provided && provided.startsWith('image/')) {
-    return provided;
-  }
-  const lower = uri.toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  return 'image/jpeg';
-}
-
-function guessFileName(uri: string, mime: string): string {
-  const ext =
-    mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-  const parts = uri.split('/');
-  const last = parts[parts.length - 1];
-  if (last && /\.(jpe?g|png|webp)$/i.test(last)) {
-    return last;
-  }
-  return `ad-${Date.now()}.${ext}`;
 }
 
 export function AdsManagerModal({
@@ -193,17 +173,18 @@ export function AdsManagerModal({
     }
 
     const asset = result.assets[0];
-    const mime = guessMimeType(asset.uri, asset.mimeType);
-    const fileName = asset.fileName ?? guessFileName(asset.uri, mime);
-
-    setPickedImage({
-      uri: asset.uri,
-      name: fileName,
-      type: mime,
-      webFile: asset.file,
-    });
-    if (fieldErrors.image) {
-      setFieldErrors((prev) => ({ ...prev, image: [] }));
+    try {
+      const compressed = await compressImageForUpload(asset, {
+        maxWidth: 1200,
+        quality: 0.75,
+        filePrefix: 'ad',
+      });
+      setPickedImage(compressed);
+      if (fieldErrors.image) {
+        setFieldErrors((prev) => ({ ...prev, image: [] }));
+      }
+    } catch {
+      showError('Gagal Memproses Gambar', 'Silakan pilih gambar lain.');
     }
   };
 
@@ -226,7 +207,7 @@ export function AdsManagerModal({
 
     try {
       if (editingAd) {
-        await updateAd(token, editingAd.id, {
+        const res = await updateAd(token, editingAd.id, {
           category: category.trim(),
           title: title.trim() || null,
           summary: summary.trim() || null,
@@ -234,6 +215,9 @@ export function AdsManagerModal({
           link: link.trim() || null,
           is_active: isActive,
         });
+        setAds((prev) =>
+          prev.map((item) => (item.id === editingAd.id ? res.data : item))
+        );
         setFormVisible(false);
         await fetchAds(page);
         onChanged?.();
@@ -771,6 +755,7 @@ export function AdsManagerModal({
               </Animated.View>
             </Animated.View>
           ) : null}
+          <PopupModalHost />
         </View>
       </SafeAreaProvider>
     </Modal>

@@ -32,11 +32,15 @@ export interface PopupOptions {
 }
 
 interface PopupContextValue {
+  popup: PopupOptions | null;
   showPopup: (options: PopupOptions) => void;
   showSuccess: (title: string, message: string, onConfirm?: () => void) => void;
   showError: (title: string, message: string, onConfirm?: () => void) => void;
-  showConfirm: (options: Omit<PopupOptions, 'type'> & { type?: PopupType }) => void;
+  showConfirm: (
+    options: Omit<PopupOptions, 'type'> & { type?: PopupType }
+  ) => void;
   hidePopup: () => void;
+  registerModalHost: () => () => void;
 }
 
 const PopupContext = createContext<PopupContextValue | null>(null);
@@ -71,25 +75,139 @@ const TYPE_CONFIG: Record<
   },
 };
 
-export function PopupProvider({ children }: { children: ReactNode }) {
-  const [popup, setPopup] = useState<PopupOptions | null>(null);
-
+function PopupContent({
+  popup,
+  onConfirm,
+  onCancel,
+}: {
+  popup: PopupOptions;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
   const scale = useSharedValue(0.88);
   const opacity = useSharedValue(0);
 
   useEffect(() => {
-    if (popup) {
-      scale.value = 0.88;
-      opacity.value = 0;
-      scale.value = withSpring(1, { damping: 16, stiffness: 260 });
-      opacity.value = withTiming(1, { duration: 160 });
-    }
+    scale.value = 0.88;
+    opacity.value = 0;
+    scale.value = withSpring(1, { damping: 16, stiffness: 260 });
+    opacity.value = withTiming(1, { duration: 160 });
   }, [popup, scale, opacity]);
 
   const cardAnimatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
     transform: [{ scale: scale.value }],
   }));
+
+  const currentType = popup.type ?? 'info';
+  const config = TYPE_CONFIG[currentType];
+  const hasCancel = Boolean(popup.cancelText);
+
+  return (
+    <View style={styles.backdrop}>
+      <Animated.View style={[styles.card, cardAnimatedStyle]}>
+        <View style={[styles.iconCircle, { backgroundColor: config.bg }]}>
+          <Ionicons name={config.icon} size={34} color={config.color} />
+        </View>
+
+        <Text style={styles.title}>{popup.title}</Text>
+        <Text style={styles.message}>{popup.message}</Text>
+
+        <View style={styles.actionsRow}>
+          {hasCancel ? (
+            <Pressable
+              onPress={onCancel}
+              style={({ pressed }) => [
+                styles.cancelBtn,
+                pressed && styles.pressed,
+              ]}>
+              <Text style={styles.cancelText}>{popup.cancelText}</Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            onPress={onConfirm}
+            style={({ pressed }) => [
+              styles.confirmWrap,
+              pressed && styles.pressed,
+            ]}>
+            {popup.destructive || currentType === 'error' ? (
+              <View style={[styles.confirmBtn, styles.destructiveBtn]}>
+                <Text style={styles.confirmText}>
+                  {popup.confirmText ?? 'OK'}
+                </Text>
+              </View>
+            ) : (
+              <LinearGradient
+                colors={Gradients.brandButton}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.confirmBtn}>
+                <Text style={styles.confirmText}>
+                  {popup.confirmText ?? 'OK'}
+                </Text>
+              </LinearGradient>
+            )}
+          </Pressable>
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * Place inside full-screen <Modal> components so popups render cleanly
+ * on iOS (which disallows presenting a second native Modal on top of a Modal).
+ */
+export function PopupModalHost() {
+  const ctx = useContext(PopupContext);
+
+  useEffect(() => {
+    if (!ctx) return;
+    return ctx.registerModalHost();
+  }, [ctx]);
+
+  if (!ctx?.popup) return null;
+
+  const current = ctx.popup;
+
+  const handleConfirm = () => {
+    const callback = current.onConfirm;
+    ctx.hidePopup();
+    if (callback) {
+      void callback();
+    }
+  };
+
+  const handleCancel = () => {
+    const callback = current.onCancel;
+    ctx.hidePopup();
+    if (callback) {
+      callback();
+    }
+  };
+
+  return (
+    <View style={styles.inlineHost}>
+      <PopupContent
+        popup={current}
+        onConfirm={handleConfirm}
+        onCancel={handleCancel}
+      />
+    </View>
+  );
+}
+
+export function PopupProvider({ children }: { children: ReactNode }) {
+  const [popup, setPopup] = useState<PopupOptions | null>(null);
+  const [modalHostCount, setModalHostCount] = useState(0);
+
+  const registerModalHost = useCallback(() => {
+    setModalHostCount((prev) => prev + 1);
+    return () => {
+      setModalHostCount((prev) => Math.max(0, prev - 1));
+    };
+  }, []);
 
   const hidePopup = useCallback(() => {
     setPopup(null);
@@ -153,69 +271,35 @@ export function PopupProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const currentType = popup?.type ?? 'info';
-  const config = TYPE_CONFIG[currentType];
   const hasCancel = Boolean(popup?.cancelText);
+  const shouldRenderRootModal = Boolean(popup) && modalHostCount === 0;
 
   return (
     <PopupContext.Provider
-      value={{ showPopup, showSuccess, showError, showConfirm, hidePopup }}>
+      value={{
+        popup,
+        showPopup,
+        showSuccess,
+        showError,
+        showConfirm,
+        hidePopup,
+        registerModalHost,
+      }}>
       {children}
 
       <Modal
-        visible={Boolean(popup)}
+        visible={shouldRenderRootModal}
         transparent
         statusBarTranslucent
         animationType="fade"
         onRequestClose={hasCancel ? handleCancel : handleConfirm}>
-        <View style={styles.backdrop}>
-          <Animated.View style={[styles.card, cardAnimatedStyle]}>
-            <View style={[styles.iconCircle, { backgroundColor: config.bg }]}>
-              <Ionicons name={config.icon} size={34} color={config.color} />
-            </View>
-
-            <Text style={styles.title}>{popup?.title}</Text>
-            <Text style={styles.message}>{popup?.message}</Text>
-
-            <View style={styles.actionsRow}>
-              {hasCancel ? (
-                <Pressable
-                  onPress={handleCancel}
-                  style={({ pressed }) => [
-                    styles.cancelBtn,
-                    pressed && styles.pressed,
-                  ]}>
-                  <Text style={styles.cancelText}>{popup?.cancelText}</Text>
-                </Pressable>
-              ) : null}
-
-              <Pressable
-                onPress={handleConfirm}
-                style={({ pressed }) => [
-                  styles.confirmWrap,
-                  pressed && styles.pressed,
-                ]}>
-                {popup?.destructive || currentType === 'error' ? (
-                  <View style={[styles.confirmBtn, styles.destructiveBtn]}>
-                    <Text style={styles.confirmText}>
-                      {popup?.confirmText ?? 'OK'}
-                    </Text>
-                  </View>
-                ) : (
-                  <LinearGradient
-                    colors={Gradients.brandButton}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={styles.confirmBtn}>
-                    <Text style={styles.confirmText}>
-                      {popup?.confirmText ?? 'OK'}
-                    </Text>
-                  </LinearGradient>
-                )}
-              </Pressable>
-            </View>
-          </Animated.View>
-        </View>
+        {popup ? (
+          <PopupContent
+            popup={popup}
+            onConfirm={handleConfirm}
+            onCancel={handleCancel}
+          />
+        ) : null}
       </Modal>
     </PopupContext.Provider>
   );
@@ -230,6 +314,11 @@ export function usePopup(): PopupContextValue {
 }
 
 const styles = StyleSheet.create({
+  inlineHost: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 9999,
+    elevation: 99,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.5)',

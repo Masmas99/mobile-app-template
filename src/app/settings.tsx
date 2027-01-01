@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
 import {
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -12,7 +12,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
 
 import { BrandHeader } from '@/components/brand-header';
 import { ProfileScreenModal } from '@/components/profile-screen-modal';
@@ -25,11 +24,8 @@ export default function SettingsScreen() {
   const { showConfirm } = usePopup();
   const [refreshing, setRefreshing] = useState(false);
 
-  const appName = Constants.expoConfig?.name ?? 'Mobile App';
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
-
   const [profileOpen, setProfileOpen] = useState(false);
-  const [aboutVisible, setAboutVisible] = useState(false);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -81,7 +77,16 @@ export default function SettingsScreen() {
               pressed && styles.pressed,
             ]}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{initial}</Text>
+              {user?.avatar ? (
+                <Image
+                  source={{ uri: user.avatar }}
+                  style={styles.avatarImage}
+                  contentFit="cover"
+                  transition={200}
+                />
+              ) : (
+                <Text style={styles.avatarText}>{initial}</Text>
+              )}
             </View>
             <View style={styles.profileSummaryText}>
               <Text style={styles.userName} numberOfLines={1}>
@@ -127,33 +132,6 @@ export default function SettingsScreen() {
                 <Text style={styles.settingTitle}>Profile</Text>
                 <Text style={styles.settingSubtitle}>
                   Informasi akun & ubah password
-                </Text>
-              </View>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={BrandColors.textMuted}
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => setAboutVisible(true)}
-              style={({ pressed }) => [
-                styles.settingRow,
-                styles.settingRowBorder,
-                pressed && styles.pressed,
-              ]}>
-              <View style={styles.settingIconWrap}>
-                <Ionicons
-                  name="information-circle-outline"
-                  size={21}
-                  color={BrandColors.primary}
-                />
-              </View>
-              <View style={styles.settingTextGroup}>
-                <Text style={styles.settingTitle}>Tentang Aplikasi</Text>
-                <Text style={styles.settingSubtitle}>
-                  Informasi aplikasi & pengembang
                 </Text>
               </View>
               <Ionicons
@@ -209,58 +187,6 @@ export default function SettingsScreen() {
         visible={profileOpen}
         onClose={() => setProfileOpen(false)}
       />
-
-      {/* Bottom Sheet: Tentang Aplikasi */}
-      <Modal
-        visible={aboutVisible}
-        transparent
-        statusBarTranslucent
-        animationType="none"
-        onRequestClose={() => setAboutVisible(false)}>
-        <Animated.View
-          entering={FadeIn.duration(180)}
-          style={styles.sheetOverlay}>
-          <Pressable
-            style={styles.sheetBackdrop}
-            onPress={() => setAboutVisible(false)}
-          />
-
-          <Animated.View
-            entering={SlideInDown.duration(240)}
-            style={styles.sheetCard}>
-            <View style={styles.sheetHandle} />
-
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Tentang Aplikasi</Text>
-              <Pressable
-                onPress={() => setAboutVisible(false)}
-                style={styles.sheetCloseBtn}
-                hitSlop={8}>
-                <Ionicons
-                  name="close"
-                  size={20}
-                  color={BrandColors.textSecondary}
-                />
-              </Pressable>
-            </View>
-
-            <View style={styles.aboutBody}>
-              <View style={styles.aboutIconCircle}>
-                <Ionicons name="apps" size={30} color={BrandColors.primary} />
-              </View>
-              <Text style={styles.aboutAppName}>{appName}</Text>
-              <View style={styles.versionBadge}>
-                <Text style={styles.versionBadgeText}>Versi {appVersion}</Text>
-              </View>
-              <Text style={styles.aboutDesc}>
-                Aplikasi mobile berbasis React Native & Expo yang terhubung
-                langsung dengan Khusus API untuk pengelolaan akun, informasi
-                banner, dan layanan pengguna secara cepat dan aman.
-              </Text>
-            </View>
-          </Animated.View>
-        </Animated.View>
-      </Modal>
     </View>
   );
 }
@@ -288,18 +214,23 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   avatar: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     backgroundColor: BrandColors.surfaceGlassFocused,
     borderWidth: 2,
     borderColor: BrandColors.borderGlass,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
     color: BrandColors.textOnPrimary,
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '700',
   },
   profileSummaryText: {
@@ -409,75 +340,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: BrandColors.error,
-  },
-  sheetOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(15, 23, 42, 0.28)',
-  },
-  sheetBackdrop: {
-    flex: 1,
-  },
-  sheetCard: {
-    maxHeight: '86%',
-    backgroundColor: BrandColors.white,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 22,
-    paddingTop: 12,
-    paddingBottom: 28,
-  },
-  sheetHandle: {
-    width: 42,
-    height: 4,
-    borderRadius: 99,
-    backgroundColor: BrandColors.borderSoft,
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  sheetTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: BrandColors.textPrimary,
-  },
-  sheetCloseBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: BrandColors.primaryTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aboutBody: {
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
-  },
-  aboutIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: BrandColors.primaryTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  aboutAppName: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: BrandColors.textPrimary,
-  },
-  aboutDesc: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: BrandColors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
   },
   pressed: {
     opacity: 0.8,

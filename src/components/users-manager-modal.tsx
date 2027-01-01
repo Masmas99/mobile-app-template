@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
@@ -18,7 +19,7 @@ import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
 import { BrandHeader } from '@/components/brand-header';
 import { BrandColors, Gradients, Radius } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
-import { usePopup } from '@/context/popup-context';
+import { PopupModalHost, usePopup } from '@/context/popup-context';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import {
   ApiError,
@@ -331,9 +332,18 @@ export function UsersManagerModal({
                         idx > 0 && styles.userRowBorder,
                       ]}>
                       <View style={styles.userAvatar}>
-                        <Text style={styles.userAvatarText}>
-                          {item.name.trim().charAt(0).toUpperCase() || 'U'}
-                        </Text>
+                        {item.avatar ? (
+                          <Image
+                            source={{ uri: item.avatar }}
+                            style={styles.userAvatarImage}
+                            contentFit="cover"
+                            transition={200}
+                          />
+                        ) : (
+                          <Text style={styles.userAvatarText}>
+                            {item.name.trim().charAt(0).toUpperCase() || 'U'}
+                          </Text>
+                        )}
                       </View>
                       <View style={styles.userInfo}>
                         <View style={styles.userNameRow}>
@@ -632,6 +642,7 @@ export function UsersManagerModal({
               </Animated.View>
             </Animated.View>
           ) : null}
+          <PopupModalHost />
         </View>
       </SafeAreaProvider>
     </Modal>
@@ -754,6 +765,11 @@ const styles = StyleSheet.create({
     backgroundColor: BrandColors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  userAvatarImage: {
+    width: '100%',
+    height: '100%',
   },
   userAvatarText: {
     fontSize: 16,

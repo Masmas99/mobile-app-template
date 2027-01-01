@@ -150,7 +150,16 @@ export default function DashboardScreen() {
         <BrandHeader style={styles.headerSpacing}>
           <View style={styles.userRow}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{initial}</Text>
+              {user?.avatar ? (
+                <Image
+                  source={{ uri: user.avatar }}
+                  style={styles.avatarImage}
+                  contentFit="cover"
+                  transition={200}
+                />
+              ) : (
+                <Text style={styles.avatarText}>{initial}</Text>
+              )}
             </View>
             <View style={styles.userTextGroup}>
               <Text style={styles.greetingText}>{getGreeting()},</Text>
@@ -368,18 +377,23 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     backgroundColor: BrandColors.surfaceGlassFocused,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: BrandColors.borderGlass,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
     color: BrandColors.textOnPrimary,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '700',
   },
   userTextGroup: {

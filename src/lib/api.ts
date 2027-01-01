@@ -33,6 +33,7 @@ export interface AuthUserSummary {
   id: number;
   name: string;
   email: string;
+  avatar?: string | null;
   role?: UserRole;
   permissions?: string[];
 }
@@ -163,6 +164,12 @@ export interface UpdateUserRequest {
   password_confirmation?: string;
 }
 
+export interface UpdateProfileRequest {
+  name?: string;
+  email?: string;
+  avatar?: UploadImageFile | null;
+}
+
 export interface ForgotPasswordResponse {
   message: string;
 }
@@ -256,6 +263,7 @@ export async function apiRequest<T>(
   try {
     const response = await fetch(url, {
       ...rest,
+      cache: 'no-store',
       headers: mergedHeaders,
       body:
         body === undefined
@@ -342,6 +350,43 @@ export function login(payload: LoginRequest): Promise<LoginResponse> {
 
 export function getAuthenticatedUser(token: string): Promise<User> {
   return apiRequest<User>('/api/user', { token });
+}
+
+// Profile (self-service for any authenticated user)
+export function updateProfile(
+  token: string,
+  payload: UpdateProfileRequest
+): Promise<User> {
+  if (payload.avatar && typeof payload.avatar === 'object') {
+    const formData = new FormData();
+    formData.append('_method', 'PATCH');
+    if (payload.name !== undefined) formData.append('name', payload.name);
+    if (payload.email !== undefined) formData.append('email', payload.email);
+    appendImageToFormData(formData, 'avatar', payload.avatar);
+    return uploadFormData<User>('/api/profile', formData, token);
+  }
+
+  return apiRequest<User>('/api/profile', {
+    method: 'PATCH',
+    token,
+    body: payload,
+  });
+}
+
+export function uploadProfileAvatar(
+  token: string,
+  avatar: UploadImageFile
+): Promise<User> {
+  const formData = new FormData();
+  appendImageToFormData(formData, 'avatar', avatar);
+  return uploadFormData<User>('/api/profile/avatar', formData, token);
+}
+
+export function deleteProfileAvatar(token: string): Promise<User> {
+  return apiRequest<User>('/api/profile/avatar', {
+    method: 'DELETE',
+    token,
+  });
 }
 
 // Password Reset (OTP)
@@ -603,20 +648,33 @@ export function updateAd(
   adId: number,
   payload: UpdateAdRequest
 ): Promise<AdResourceResponse> {
+  if (!payload.image) {
+    const jsonBody: Record<string, unknown> = {};
+    if (payload.category !== undefined) jsonBody.category = payload.category;
+    if (payload.title !== undefined) jsonBody.title = payload.title;
+    if (payload.summary !== undefined) jsonBody.summary = payload.summary;
+    if (payload.link !== undefined) jsonBody.link = payload.link;
+    if (payload.is_active !== undefined) jsonBody.is_active = payload.is_active;
+
+    return apiRequest<AdResourceResponse>(`/api/ads/${adId}`, {
+      method: 'PATCH',
+      token,
+      body: jsonBody,
+    });
+  }
+
   const formData = new FormData();
   formData.append('_method', 'PATCH');
   if (payload.category !== undefined) {
     formData.append('category', payload.category);
   }
-  if (payload.title !== undefined && payload.title !== null && payload.title !== '') {
-    formData.append('title', payload.title);
+  if (payload.title !== undefined) {
+    formData.append('title', payload.title ?? '');
   }
-  if (payload.summary !== undefined && payload.summary !== null && payload.summary !== '') {
-    formData.append('summary', payload.summary);
+  if (payload.summary !== undefined) {
+    formData.append('summary', payload.summary ?? '');
   }
-  if (payload.image) {
-    appendImageToFormData(formData, 'image', payload.image);
-  }
+  appendImageToFormData(formData, 'image', payload.image);
   if (payload.link !== undefined) {
     formData.append('link', payload.link ?? '');
   }

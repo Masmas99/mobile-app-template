@@ -32,6 +32,7 @@ interface AuthContextValue {
   isHydrating: boolean;
   isSuperadmin: boolean;
   hasPermission: (permission: string) => boolean;
+  setUserProfile: (nextUser: User) => void;
   login: (credentials: LoginRequest, options?: LoginOptions) => Promise<void>;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
@@ -130,6 +131,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [token]);
 
+  const setUserProfile = useCallback((nextUser: User) => {
+    setUser((prev) => ({
+      ...nextUser,
+      role: nextUser.role ?? prev?.role,
+      permissions: nextUser.permissions ?? prev?.permissions,
+    }));
+  }, []);
+
   const logout = useCallback(async () => {
     await removeStoredToken();
     setToken(null);
@@ -154,6 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isHydrating,
         isSuperadmin,
         hasPermission,
+        setUserProfile,
         login,
         refreshUser,
         logout,

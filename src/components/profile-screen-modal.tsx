@@ -1,4 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
@@ -20,9 +22,17 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BrandHeader } from '@/components/brand-header';
 import { BrandColors, Gradients, Radius } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
-import { usePopup } from '@/context/popup-context';
+import { PopupModalHost, usePopup } from '@/context/popup-context';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
-import { ApiError, updateUser, type ValidationErrors } from '@/lib/api';
+import {
+  ApiError,
+  deleteProfileAvatar,
+  updateProfile,
+  updateUser,
+  uploadProfileAvatar,
+  type ValidationErrors,
+} from '@/lib/api';
+import { compressImageForUpload } from '@/lib/image-compress';
 
 interface ProfileScreenModalProps {
   visible: boolean;
@@ -33,11 +43,11 @@ export function ProfileScreenModal({
   visible,
   onClose,
 }: ProfileScreenModalProps) {
-  const { user, token, hasPermission, refreshUser } = useAuth();
-  const { showSuccess, showError } = usePopup();
+  const { user, token, setUserProfile, refreshUser } = useAuth();
+  const { showSuccess, showError, showConfirm } = usePopup();
 
-  const canUpdateProfile = hasPermission('users.update');
   const [refreshing, setRefreshing] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
 
   // Update Password form state
   const [newPassword, setNewPassword] = useState('');
@@ -47,7 +57,7 @@ export function ProfileScreenModal({
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordErrors, setPasswordErrors] = useState<ValidationErrors>({});
 
-  // Edit Profile bottom sheet state (nama & email)
+  // Edit Profile bottom sheet state (nama & email via PATCH /api/profile)
   const [editVisible, setEditVisible] = useState(false);
   const editKeyboardHeight = useKeyboardHeight(editVisible);
   const screenKeyboardHeight = useKeyboardHeight(visible && !editVisible);
@@ -79,6 +89,78 @@ export function ProfileScreenModal({
     }
   }, [refreshUser]);
 
+  const handlePickAvatar = async () => {
+    if (!token || avatarBusy) return;
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      showError(
+        'Izin Diperlukan',
+        'Izinkan akses galeri foto untuk mengganti foto profil Anda.'
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+
+    if (result.canceled || !result.assets?.[0]) {
+      return;
+    }
+
+    const asset = result.assets[0];
+
+    setAvatarBusy(true);
+    try {
+      const compressed = await compressImageForUpload(asset, {
+        maxWidth: 600,
+        quality: 0.75,
+        filePrefix: 'avatar',
+      });
+      const updatedUser = await uploadProfileAvatar(token, compressed);
+      setUserProfile(updatedUser);
+      showSuccess('Berhasil', 'Foto profil Anda berhasil diperbarui.');
+    } catch (err) {
+      showError(
+        'Gagal Upload Foto',
+        err instanceof Error ? err.message : 'Gagal mengunggah foto profil.'
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleDeleteAvatar = () => {
+    if (!token || avatarBusy || !user?.avatar) return;
+    showConfirm({
+      type: 'warning',
+      title: 'Hapus Foto Profil',
+      message: 'Apakah Anda yakin ingin menghapus foto profil saat ini?',
+      confirmText: 'Hapus',
+      cancelText: 'Batal',
+      destructive: true,
+      onConfirm: async () => {
+        setAvatarBusy(true);
+        try {
+          const updatedUser = await deleteProfileAvatar(token);
+          setUserProfile(updatedUser);
+          showSuccess('Berhasil', 'Foto profil telah dihapus.');
+        } catch (err) {
+          showError(
+            'Gagal Menghapus',
+            err instanceof Error ? err.message : 'Gagal menghapus foto profil.'
+          );
+        } finally {
+          setAvatarBusy(false);
+        }
+      },
+    });
+  };
+
   const openEditProfile = () => {
     setName(user?.name ?? '');
     setEmail(user?.email ?? '');
@@ -104,11 +186,11 @@ export function ProfileScreenModal({
     setProfileErrors({});
 
     try {
-      await updateUser(token, user.id, {
+      const updatedUser = await updateProfile(token, {
         name: trimmedName,
         email: trimmedEmail,
       });
-      await refreshUser();
+      setUserProfile(updatedUser);
       setEditVisible(false);
       showSuccess('Berhasil', 'Informasi profil berhasil diperbarui.');
     } catch (err) {
@@ -158,7 +240,10 @@ export function ProfileScreenModal({
         if (err.errors) setPasswordErrors(err.errors);
         showError('Gagal Ubah Password', err.message);
       } else {
-        showError('Gagal Ubah Password', 'Terjadi kesalahan saat mengubah password.');
+        showError(
+          'Gagal Ubah Password',
+          'Terjadi kesalahan saat mengubah password.'
+        );
       }
     } finally {
       setSavingPassword(false);
@@ -166,13 +251,6 @@ export function ProfileScreenModal({
   };
 
   const initial = user?.name?.trim().charAt(0).toUpperCase() ?? 'U';
-  const joinedDate = user?.created_at
-    ? new Date(user.created_at).toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      })
-    : '-';
 
   return (
     <Modal
@@ -209,18 +287,62 @@ export function ProfileScreenModal({
             </View>
 
             <View style={styles.profileHero}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initial}</Text>
-              </View>
+              <Pressable
+                onPress={handlePickAvatar}
+                disabled={avatarBusy}
+                style={styles.avatarWrap}>
+                <View style={styles.avatar}>
+                  {avatarBusy ? (
+                    <ActivityIndicator color={BrandColors.textOnPrimary} />
+                  ) : user?.avatar ? (
+                    <Image
+                      source={{ uri: user.avatar }}
+                      style={styles.avatarImage}
+                      contentFit="cover"
+                      transition={200}
+                    />
+                  ) : (
+                    <Text style={styles.avatarText}>{initial}</Text>
+                  )}
+                </View>
+                <View style={styles.cameraBadge}>
+                  <Ionicons
+                    name="camera"
+                    size={14}
+                    color={BrandColors.primary}
+                  />
+                </View>
+              </Pressable>
+
               <Text style={styles.userName}>{user?.name ?? 'Pengguna'}</Text>
               <Text style={styles.userEmail}>{user?.email ?? '-'}</Text>
-              {user?.role ? (
-                <View style={styles.rolePill}>
-                  <Text style={styles.rolePillText}>
-                    {user.role === 'superadmin' ? 'Superadmin' : 'User'}
-                  </Text>
-                </View>
-              ) : null}
+
+              <View style={styles.heroBadgesRow}>
+                {user?.role ? (
+                  <View style={styles.rolePill}>
+                    <Text style={styles.rolePillText}>
+                      {user.role === 'superadmin' ? 'Superadmin' : 'User'}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {user?.avatar ? (
+                  <Pressable
+                    onPress={handleDeleteAvatar}
+                    disabled={avatarBusy}
+                    style={({ pressed }) => [
+                      styles.deletePhotoPill,
+                      pressed && styles.pressed,
+                    ]}>
+                    <Ionicons
+                      name="trash-outline"
+                      size={12}
+                      color={BrandColors.textOnPrimary}
+                    />
+                    <Text style={styles.rolePillText}>Hapus Foto</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           </BrandHeader>
 
@@ -244,34 +366,27 @@ export function ProfileScreenModal({
             <View style={styles.card}>
               <View style={styles.cardHeaderRow}>
                 <Text style={styles.cardTitle}>Informasi Akun</Text>
-                {canUpdateProfile ? (
-                  <Pressable
-                    onPress={openEditProfile}
-                    style={({ pressed }) => [
-                      styles.editChip,
-                      pressed && styles.pressed,
-                    ]}>
-                    <Ionicons
-                      name="create-outline"
-                      size={14}
-                      color={BrandColors.primary}
-                    />
-                    <Text style={styles.editChipText}>Edit</Text>
-                  </Pressable>
-                ) : null}
+                <Pressable
+                  onPress={openEditProfile}
+                  style={({ pressed }) => [
+                    styles.editChip,
+                    pressed && styles.pressed,
+                  ]}>
+                  <Ionicons
+                    name="create-outline"
+                    size={14}
+                    color={BrandColors.primary}
+                  />
+                  <Text style={styles.editChipText}>Edit</Text>
+                </Pressable>
               </View>
-              <InfoRow label="ID Pengguna" value={user ? `#${user.id}` : '-'} />
               <InfoRow label="Nama Lengkap" value={user?.name ?? '-'} />
               <InfoRow label="Email" value={user?.email ?? '-'} />
               <InfoRow
                 label="Role"
                 value={user?.role === 'superadmin' ? 'Superadmin' : 'User'}
+                isLast
               />
-              <InfoRow
-                label="Status Email"
-                value={user?.email_verified_at ? 'Terverifikasi' : 'Aktif'}
-              />
-              <InfoRow label="Bergabung Sejak" value={joinedDate} isLast />
             </View>
 
             {/* Ubah Password */}
@@ -411,7 +526,7 @@ export function ProfileScreenModal({
             </View>
           </ScrollView>
 
-          {/* Bottom Sheet Edit Nama & Email */}
+          {/* Bottom Sheet Edit Nama & Email (PATCH /api/profile) */}
           {editVisible ? (
             <Animated.View
               entering={FadeIn.duration(180)}
@@ -510,6 +625,7 @@ export function ProfileScreenModal({
               </Animated.View>
             </Animated.View>
           ) : null}
+          <PopupModalHost />
         </View>
       </SafeAreaProvider>
     </Modal>
@@ -575,21 +691,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
+  avatarWrap: {
+    position: 'relative',
+    marginBottom: 4,
+  },
   avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
     backgroundColor: BrandColors.surfaceGlassFocused,
-    borderWidth: 2,
+    borderWidth: 2.5,
     borderColor: BrandColors.borderGlass,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
     color: BrandColors.textOnPrimary,
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: '700',
+  },
+  cameraBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: BrandColors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: BrandColors.shadowPrimary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
   },
   userName: {
     fontSize: 20,
@@ -600,12 +740,28 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: BrandColors.textOnPrimaryMuted,
   },
-  rolePill: {
+  heroBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginTop: 4,
+  },
+  rolePill: {
     backgroundColor: BrandColors.surfaceGlassFocused,
     borderWidth: 1,
     borderColor: BrandColors.borderGlass,
     paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+  },
+  deletePhotoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(239, 68, 68, 0.28)',
+    borderWidth: 1,
+    borderColor: 'rgba(254, 202, 202, 0.8)',
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radius.full,
   },

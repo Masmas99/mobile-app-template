@@ -1,11 +1,11 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { ActivityIndicator, StyleSheet, useColorScheme } from 'react-native';
+import { StyleSheet, useColorScheme, View } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
 import { LoginScreen } from '@/components/login-screen';
-import { ThemedView } from '@/components/themed-view';
+import { BrandColors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { PopupProvider } from '@/context/popup-context';
 
@@ -14,19 +14,12 @@ SplashScreen.preventAutoHideAsync();
 function RootNavigator() {
   const { user, isHydrating } = useAuth();
 
-  if (isHydrating) {
-    return (
-      <ThemedView style={styles.loading}>
-        <ActivityIndicator size="large" />
-      </ThemedView>
-    );
-  }
-
-  if (!user) {
-    return <LoginScreen />;
-  }
-
-  return <AppTabs />;
+  return (
+    <View style={styles.root}>
+      {!isHydrating ? user ? <AppTabs /> : <LoginScreen /> : null}
+      <AnimatedSplashOverlay isAppReady={!isHydrating} />
+    </View>
+  );
 }
 
 export default function TabLayout() {
@@ -35,7 +28,6 @@ export default function TabLayout() {
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <PopupProvider>
         <AuthProvider>
-          <AnimatedSplashOverlay />
           <RootNavigator />
         </AuthProvider>
       </PopupProvider>
@@ -44,9 +36,8 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  loading: {
+  root: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: BrandColors.white,
   },
 });
