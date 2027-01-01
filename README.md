@@ -9,7 +9,7 @@ Aplikasi mobile lintas platform (Android, iOS, dan Web) berbasis **React Native 
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Expo Router](https://img.shields.io/badge/Expo_Router-File_Based-2E74FA?style=for-the-badge&logo=expo&logoColor=white)
 ![Reanimated](https://img.shields.io/badge/Reanimated-4.7-7C3AED?style=for-the-badge&logo=react&logoColor=white)
-![Laravel API](https://img.shields.io/badge/Laravel_Sanctum_API-Backend-FF2D20?style=for-the-badge&logo=laravel&logoColor=white)
+[![Laravel API](https://img.shields.io/badge/Laravel_Sanctum_API-Backend-FF2D20?style=for-the-badge&logo=laravel&logoColor=white)](https://github.com/Masmas99/api-mobile-app)
 
 ---
 
@@ -58,6 +58,8 @@ Aplikasi mobile lintas platform (Android, iOS, dan Web) berbasis **React Native 
 ---
 
 ## Cara Menjalankan
+
+> **Backend API**: Pastikan server backend sudah berjalan — repo API tersedia di [Masmas99/api-mobile-app](https://github.com/Masmas99/api-mobile-app).
 
 1. **Instal dependensi**:
    ```bash
