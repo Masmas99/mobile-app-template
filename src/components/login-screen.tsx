@@ -5,7 +5,6 @@ import { StatusBar } from 'expo-status-bar';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -18,14 +17,18 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ForgotPasswordFlow } from '@/components/forgot-password-flow';
 import { BrandColors, Gradients, Radius } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
+import { usePopup } from '@/context/popup-context';
 import { ApiError, type ValidationErrors } from '@/lib/api';
 import { getRememberedEmail } from '@/lib/token-storage';
 
 export function LoginScreen() {
   const { login } = useAuth();
+  const { showError } = usePopup();
 
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const [email, setEmail] = useState('');
@@ -34,10 +37,31 @@ export function LoginScreen() {
   const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(
     null
   );
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<ValidationErrors>({});
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, () => {
+      scrollViewRef.current?.scrollTo({ y: 90, animated: true });
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -57,11 +81,26 @@ export function LoginScreen() {
   }, []);
 
   const handleForgotPassword = () => {
-    Alert.alert(
-      'Lupa Password',
-      'Silakan hubungi admin untuk reset password atau tunggu fitur reset password tersedia.'
-    );
+    Keyboard.dismiss();
+    setShowForgotPassword(true);
   };
+
+  if (showForgotPassword) {
+    return (
+      <ForgotPasswordFlow
+        initialEmail={email}
+        onBackToLogin={(prefillEmail) => {
+          if (prefillEmail) {
+            setEmail(prefillEmail);
+          }
+          setPassword('');
+          setErrorMessage(null);
+          setFieldErrors({});
+          setShowForgotPassword(false);
+        }}
+      />
+    );
+  }
 
   const handleSubmit = async () => {
     const trimmedEmail = email.trim();
@@ -93,8 +132,11 @@ export function LoginScreen() {
           setFieldErrors(err.errors);
         }
         setErrorMessage(err.message);
+        showError('Login Gagal', err.message);
       } else {
-        setErrorMessage('Terjadi kesalahan saat login. Silakan coba lagi.');
+        const msg = 'Terjadi kesalahan saat login. Silakan coba lagi.';
+        setErrorMessage(msg);
+        showError('Login Gagal', msg);
       }
     } finally {
       setSubmitting(false);
@@ -108,6 +150,7 @@ export function LoginScreen() {
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"

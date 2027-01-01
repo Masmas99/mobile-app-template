@@ -2,72 +2,33 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import * as WebBrowser from 'expo-web-browser';
 import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ActivityIndicator,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+
+import { AdsManagerModal } from '@/components/ads-manager-modal';
 import { BrandHeader } from '@/components/brand-header';
+import { UsersManagerModal } from '@/components/users-manager-modal';
 import { BottomTabInset, BrandColors, Radius } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
-
-interface NewsSlide {
-  id: string;
-  category: string;
-  title: string;
-  summary: string;
-  date: string;
-  image: string;
-}
-
-const NEWS_SLIDES: NewsSlide[] = [
-  {
-    id: '1',
-    category: 'Pengumuman',
-    title: 'Pembaruan Sistem Aplikasi Versi Terbaru',
-    summary:
-      'Nikmati performa lebih cepat dan tampilan baru yang lebih nyaman digunakan.',
-    date: 'Hari ini',
-    image:
-      'https://images.unsplash.com/photo-1557683316-973673baf926?auto=format&fit=crop&w=900&q=80',
-  },
-  {
-    id: '2',
-    category: 'Info Terbaru',
-    title: 'Jadwal Pemeliharaan Server Terjadwal',
-    summary:
-      'Pemeliharaan rutin dilakukan di luar jam sibuk untuk menjaga kestabilan layanan.',
-    date: '1 Jan 2027',
-    image:
-      'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=900&q=80',
-  },
-  {
-    id: '3',
-    category: 'Tips',
-    title: 'Jaga Keamanan Akun Anda Secara Berkala',
-    summary:
-      'Pastikan password Anda kuat dan jangan bagikan kredensial kepada pihak lain.',
-    date: '31 Des 2026',
-    image:
-      'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=900&q=80',
-  },
-  {
-    id: '4',
-    category: 'Berita',
-    title: 'Fitur Baru Akan Segera Hadir di Aplikasi',
-    summary:
-      'Kami terus mengembangkan fitur baru sesuai kebutuhan Anda. Nantikan pembaruannya.',
-    date: '30 Des 2026',
-    image:
-      'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=900&q=80',
-  },
-];
+import { listActiveAds, type Ad } from '@/lib/api';
 
 const AUTO_SLIDE_MS = 4000;
 
@@ -80,20 +41,54 @@ function getGreeting(): string {
 }
 
 export default function DashboardScreen() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const initial = user?.name?.trim().charAt(0).toUpperCase() ?? 'U';
+  const canManageUsers = hasPermission('users.view');
+  const canManageAds = hasPermission('ads.view');
+  const hasMainMenu = canManageUsers || canManageAds;
 
   const carouselRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [ads, setAds] = useState<Ad[]>([]);
+  const [adsLoading, setAdsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
   const [sliderWidth, setSliderWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
+  const [usersModalVisible, setUsersModalVisible] = useState(false);
+  const [adsModalVisible, setAdsModalVisible] = useState(false);
+
+  const fetchActiveAds = useCallback(async () => {
+    try {
+      const res = await listActiveAds();
+      const nextAds = res.data ?? [];
+      setAds(nextAds);
+      setActiveIndex(0);
+      carouselRef.current?.scrollTo({ x: 0, animated: false });
+    } catch {
+      // Keep existing slides if offline
+    } finally {
+      setAdsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (sliderWidth === 0 || isDragging) return;
+    fetchActiveAds();
+  }, [fetchActiveAds]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchActiveAds();
+    setRefreshing(false);
+  }, [fetchActiveAds]);
+
+  useEffect(() => {
+    if (sliderWidth === 0 || isDragging || ads.length <= 1) return;
 
     const timer = setInterval(() => {
       setActiveIndex((prev) => {
-        const next = (prev + 1) % NEWS_SLIDES.length;
+        const next = (prev + 1) % ads.length;
         carouselRef.current?.scrollTo({
           x: next * sliderWidth,
           animated: true,
@@ -103,7 +98,7 @@ export default function DashboardScreen() {
     }, AUTO_SLIDE_MS);
 
     return () => clearInterval(timer);
-  }, [sliderWidth, isDragging]);
+  }, [sliderWidth, isDragging, ads.length]);
 
   const handleSliderLayout = (e: LayoutChangeEvent) => {
     const width = Math.round(e.nativeEvent.layout.width);
@@ -114,9 +109,9 @@ export default function DashboardScreen() {
 
   const handleMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     setIsDragging(false);
-    if (sliderWidth <= 0) return;
+    if (sliderWidth <= 0 || ads.length === 0) return;
     const index = Math.round(e.nativeEvent.contentOffset.x / sliderWidth);
-    const clamped = Math.max(0, Math.min(index, NEWS_SLIDES.length - 1));
+    const clamped = Math.max(0, Math.min(index, ads.length - 1));
     setActiveIndex(clamped);
   };
 
@@ -130,15 +125,29 @@ export default function DashboardScreen() {
     }
   };
 
+  const handleAdPress = (ad: Ad) => {
+    if (ad.link) {
+      void WebBrowser.openBrowserAsync(ad.link);
+    }
+  };
+
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={BrandColors.white}
+            colors={[BrandColors.primary]}
+          />
+        }>
         {/* Header Gradasi Biru (Design System) */}
-        <BrandHeader>
+        <BrandHeader style={styles.headerSpacing}>
           <View style={styles.userRow}>
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{initial}</Text>
@@ -148,97 +157,193 @@ export default function DashboardScreen() {
               <Text style={styles.userName} numberOfLines={1}>
                 {user?.name ?? 'Pengguna'}
               </Text>
+              {user?.role ? (
+                <View style={styles.rolePill}>
+                  <Text style={styles.rolePillText}>
+                    {user.role === 'superadmin' ? 'Superadmin' : 'User'}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
         </BrandHeader>
 
         {/* Konten Beranda */}
         <View style={styles.body}>
-          {/* Banner Berita 4 Slide Berganti Otomatis */}
-          <View style={styles.newsSection}>
-            <View style={styles.carouselFrame} onLayout={handleSliderLayout}>
-              {sliderWidth > 0 ? (
-                <ScrollView
-                  ref={carouselRef}
-                  horizontal
-                  pagingEnabled
-                  showsHorizontalScrollIndicator={false}
-                  decelerationRate="fast"
-                  onScrollBeginDrag={() => setIsDragging(true)}
-                  onMomentumScrollEnd={handleMomentumEnd}>
-                  {NEWS_SLIDES.map((item) => (
-                    <View
-                      key={item.id}
-                      style={[styles.slideWrap, { width: sliderWidth }]}>
-                      <View style={styles.newsCard}>
-                        <Image
-                          source={{ uri: item.image }}
-                          style={StyleSheet.absoluteFill}
-                          contentFit="cover"
-                          transition={250}
-                        />
-                        <LinearGradient
-                          colors={[
-                            'rgba(15, 23, 42, 0.18)',
-                            'rgba(15, 23, 42, 0.72)',
-                          ]}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 0, y: 1 }}
-                          style={StyleSheet.absoluteFill}
-                        />
+          {/* Banner Iklan Aktif dari GET /api/ads/active */}
+          {adsLoading ? (
+            <View style={styles.bannerPlaceholder}>
+              <ActivityIndicator color={BrandColors.primary} />
+            </View>
+          ) : ads.length > 0 ? (
+            <View style={styles.newsSection}>
+              <View style={styles.carouselFrame} onLayout={handleSliderLayout}>
+                {sliderWidth > 0 ? (
+                  <ScrollView
+                    ref={carouselRef}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    decelerationRate="fast"
+                    onScrollBeginDrag={() => setIsDragging(true)}
+                    onMomentumScrollEnd={handleMomentumEnd}>
+                    {ads.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => handleAdPress(item)}
+                        disabled={!item.link}
+                        style={[styles.slideWrap, { width: sliderWidth }]}>
+                        <View style={styles.newsCard}>
+                          <Image
+                            source={{ uri: item.image }}
+                            style={StyleSheet.absoluteFill}
+                            contentFit="cover"
+                            transition={250}
+                          />
+                          <LinearGradient
+                            colors={
+                              item.title || item.summary
+                                ? [
+                                    'rgba(15, 23, 42, 0.18)',
+                                    'rgba(15, 23, 42, 0.72)',
+                                  ]
+                                : [
+                                    'rgba(15, 23, 42, 0.25)',
+                                    'rgba(15, 23, 42, 0.04)',
+                                  ]
+                            }
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 0, y: 1 }}
+                            style={StyleSheet.absoluteFill}
+                          />
 
-                        <View style={styles.newsTopRow}>
-                          <View style={styles.categoryBadge}>
-                            <Text style={styles.categoryText}>
-                              {item.category}
-                            </Text>
+                          <View style={styles.newsTopRow}>
+                            <View style={styles.categoryBadge}>
+                              <Text style={styles.categoryText}>
+                                {item.category}
+                              </Text>
+                            </View>
+                            <View style={styles.newsDateRow}>
+                              <Ionicons
+                                name="time-outline"
+                                size={12}
+                                color={BrandColors.textOnPrimaryMuted}
+                              />
+                              <Text style={styles.newsDate}>{item.date}</Text>
+                            </View>
                           </View>
-                          <View style={styles.newsDateRow}>
-                            <Ionicons
-                              name="time-outline"
-                              size={12}
-                              color={BrandColors.textOnPrimaryMuted}
-                            />
-                            <Text style={styles.newsDate}>{item.date}</Text>
-                          </View>
-                        </View>
 
-                        <View style={styles.newsTextBlock}>
-                          <Text style={styles.newsTitle} numberOfLines={1}>
-                            {item.title}
-                          </Text>
-                          <Text style={styles.newsSummary} numberOfLines={2}>
-                            {item.summary}
-                          </Text>
+                          {item.title || item.summary ? (
+                            <View style={styles.newsTextBlock}>
+                              {item.title ? (
+                                <Text
+                                  style={styles.newsTitle}
+                                  numberOfLines={1}>
+                                  {item.title}
+                                </Text>
+                              ) : null}
+                              {item.summary ? (
+                                <Text
+                                  style={styles.newsSummary}
+                                  numberOfLines={2}>
+                                  {item.summary}
+                                </Text>
+                              ) : null}
+                            </View>
+                          ) : null}
                         </View>
-                      </View>
-                    </View>
-                  ))}
-                </ScrollView>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </View>
+
+              {ads.length > 1 ? (
+                <View style={styles.dotsRow}>
+                  {ads.map((item, idx) => {
+                    const active = idx === activeIndex;
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => goToSlide(idx)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Banner slide ${idx + 1}`}>
+                        <View
+                          style={[styles.dot, active && styles.dotActive]}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
               ) : null}
             </View>
+          ) : null}
 
-            {/* Indikator Titik 4 Slide */}
-            <View style={styles.dotsRow}>
-              {NEWS_SLIDES.map((item, idx) => {
-                const active = idx === activeIndex;
-                return (
+          {/* Menu Utama (hanya tampil jika ada menu yang dapat diakses) */}
+          {hasMainMenu ? (
+            <View style={styles.menuSection}>
+              <Text style={styles.menuSectionTitle}>Menu Utama</Text>
+              <View style={styles.menuGrid}>
+                {canManageUsers ? (
                   <Pressable
-                    key={item.id}
-                    onPress={() => goToSlide(idx)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Berita slide ${idx + 1}`}>
-                    <View
-                      style={[styles.dot, active && styles.dotActive]}
-                    />
+                    onPress={() => setUsersModalVisible(true)}
+                    style={({ pressed }) => [
+                      styles.menuItem,
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={styles.menuIconWrap}>
+                      <Image
+                        source={require('@/assets/images/icon-users.webp')}
+                        style={styles.menuIconImage}
+                        contentFit="cover"
+                      />
+                    </View>
+                    <Text style={styles.menuItemLabel} numberOfLines={2}>
+                      Kelola Pengguna
+                    </Text>
                   </Pressable>
-                );
-              })}
+                ) : null}
+
+                {canManageAds ? (
+                  <Pressable
+                    onPress={() => setAdsModalVisible(true)}
+                    style={({ pressed }) => [
+                      styles.menuItem,
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={styles.menuIconWrap}>
+                      <Image
+                        source={require('@/assets/images/icon-ads.webp')}
+                        style={styles.menuIconImage}
+                        contentFit="cover"
+                      />
+                    </View>
+                    <Text style={styles.menuItemLabel} numberOfLines={2}>
+                      Kelola Iklan
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
-          </View>
+          ) : null}
         </View>
       </ScrollView>
+
+      {canManageUsers ? (
+        <UsersManagerModal
+          visible={usersModalVisible}
+          onClose={() => setUsersModalVisible(false)}
+        />
+      ) : null}
+
+      {canManageAds ? (
+        <AdsManagerModal
+          visible={adsModalVisible}
+          onClose={() => setAdsModalVisible(false)}
+          onChanged={fetchActiveAds}
+        />
+      ) : null}
     </View>
   );
 }
@@ -253,6 +358,9 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: BottomTabInset + 28,
+  },
+  headerSpacing: {
+    paddingBottom: 28,
   },
   userRow: {
     flexDirection: 'row',
@@ -277,6 +385,7 @@ const styles = StyleSheet.create({
   userTextGroup: {
     flex: 1,
     gap: 3,
+    alignItems: 'flex-start',
   },
   greetingText: {
     fontSize: 13,
@@ -287,10 +396,33 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: BrandColors.textOnPrimary,
   },
+  rolePill: {
+    marginTop: 3,
+    backgroundColor: BrandColors.surfaceGlassFocused,
+    borderWidth: 1,
+    borderColor: BrandColors.borderGlass,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+  },
+  rolePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.textOnPrimary,
+  },
   body: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    gap: 16,
+    paddingTop: 14,
+    gap: 18,
+  },
+  bannerPlaceholder: {
+    height: 152,
+    borderRadius: Radius.md + 4,
+    backgroundColor: BrandColors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: BrandColors.borderSoft,
   },
   newsSection: {
     gap: 10,
@@ -310,7 +442,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   newsCard: {
-    height: 132,
+    height: 152,
     paddingHorizontal: 16,
     paddingVertical: 14,
     justifyContent: 'space-between',
@@ -372,5 +504,51 @@ const styles = StyleSheet.create({
   dotActive: {
     width: 22,
     backgroundColor: BrandColors.primary,
+  },
+  menuSection: {
+    gap: 14,
+  },
+  menuSectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: BrandColors.textPrimary,
+    marginLeft: 2,
+  },
+  menuGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 18,
+  },
+  menuItem: {
+    width: '25%',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  menuIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: BrandColors.white,
+    shadowColor: BrandColors.shadowPrimary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  menuIconImage: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+  },
+  menuItemLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: BrandColors.textPrimary,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

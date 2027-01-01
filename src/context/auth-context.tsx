@@ -30,6 +30,8 @@ interface AuthContextValue {
   user: User | null;
   token: string | null;
   isHydrating: boolean;
+  isSuperadmin: boolean;
+  hasPermission: (permission: string) => boolean;
   login: (credentials: LoginRequest, options?: LoginOptions) => Promise<void>;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
@@ -91,7 +93,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         const fullProfile = await getAuthenticatedUser(nextToken);
-        setUser(fullProfile);
+        setUser({
+          ...fullProfile,
+          role: fullProfile.role ?? result.data.user.role,
+          permissions: fullProfile.permissions ?? result.data.user.permissions,
+        });
       } catch {
         const now = new Date().toISOString();
         setUser({
@@ -109,7 +115,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token) return;
     try {
       const profile = await getAuthenticatedUser(token);
-      setUser(profile);
+      setUser((prev) => ({
+        ...profile,
+        role: profile.role ?? prev?.role,
+        permissions: profile.permissions ?? prev?.permissions,
+      }));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         await removeStoredToken();
@@ -126,9 +136,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const isSuperadmin = user?.role === 'superadmin';
+
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (user?.role === 'superadmin') return true;
+      return Boolean(user?.permissions?.includes(permission));
+    },
+    [user]
+  );
+
   return (
     <AuthContext.Provider
-      value={{ user, token, isHydrating, login, refreshUser, logout }}>
+      value={{
+        user,
+        token,
+        isHydrating,
+        isSuperadmin,
+        hasPermission,
+        login,
+        refreshUser,
+        logout,
+      }}>
       {children}
     </AuthContext.Provider>
   );

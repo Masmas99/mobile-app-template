@@ -29,7 +29,6 @@ export function BrandHeader({
         <View style={styles.ringOuter} />
         <View style={styles.ringInner} />
         <View style={styles.orbBottomLeft} />
-        <View style={styles.waveGlowBottom} />
         <View style={[styles.sparkDot, styles.sparkDot1]} />
         <View style={[styles.sparkDot, styles.sparkDot2]} />
         <View style={[styles.sparkDot, styles.sparkDot3]} />
@@ -105,16 +104,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(203, 224, 251, 0.16)',
     bottom: -65,
     left: -45,
-  },
-  waveGlowBottom: {
-    position: 'absolute',
-    width: '130%',
-    height: 84,
-    borderTopLeftRadius: 220,
-    borderTopRightRadius: 220,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
-    bottom: -44,
-    left: '-15%',
   },
   sparkDot: {
     position: 'absolute',
